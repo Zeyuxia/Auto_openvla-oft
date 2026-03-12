@@ -515,6 +515,12 @@ class PrismaticForConditionalGeneration(PrismaticPreTrainedModel):
         noisy_action_projector=None,
         diffusion_timestep_embeddings=None,
         use_film: bool = False,
+        # AutoPrune parameters
+        use_auto_prune: bool = False,
+        target_token_num: int = 64,
+        x0: float = 14.9,
+        k0: float = 0.4,
+        gamma: float = 0.2,
     ) -> Union[Tuple, PrismaticCausalLMOutputWithPast]:
         """Run a forward pass through the VLM, returning a PrismaticCausalLMOutputWithPast instance."""
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions

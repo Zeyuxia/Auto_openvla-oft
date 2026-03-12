@@ -1,0 +1,26 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_10
+  - Model: moojink/openvla-7b-oft-finetuned-libero-10
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 0 (LIVING_ROOM_SCENE2_put_both_the_alphabet_soup_and_the_tomato_sauce_in_the_basket): 100.0% (2/2)
+  Task 1 (LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket): 100.0% (2/2)
+  Task 2 (KITCHEN_SCENE3_turn_on_the_stove_and_put_the_moka_pot_on_it): 50.0% (1/2)
+  Task 3 (KITCHEN_SCENE4_put_the_black_bowl_in_the_bottom_drawer_of_the_cabinet_and_close_it): 100.0% (2/2)
+  Task 4 (LIVING_ROOM_SCENE5_put_the_white_mug_on_the_left_plate_and_put_the_yellow_and_white_mug_on_the_right_plate): 100.0% (2/2)
+  Task 5 (STUDY_SCENE1_pick_up_the_book_and_place_it_in_the_back_compartment_of_the_caddy): 100.0% (2/2)
+  Task 6 (LIVING_ROOM_SCENE6_put_the_white_mug_on_the_plate_and_put_the_chocolate_pudding_to_the_right_of_the_plate): 100.0% (2/2)
+  Task 7 (LIVING_ROOM_SCENE1_put_both_the_alphabet_soup_and_the_cream_cheese_box_in_the_basket): 100.0% (2/2)
+  Task 8 (KITCHEN_SCENE8_put_both_moka_pots_on_the_stove): 50.0% (1/2)
+  Task 9 (KITCHEN_SCENE6_put_the_yellow_and_white_mug_in_the_microwave_and_close_it): 100.0% (2/2)
+Average Inference Latency: 101.69 ms/step
+
+Overall Success Rate: 90.0%

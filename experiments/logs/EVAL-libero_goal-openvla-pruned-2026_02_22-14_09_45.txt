@@ -1,0 +1,26 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_goal
+  - Model: moojink/openvla-7b-oft-finetuned-libero-goal
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 0 (open_the_middle_drawer_of_the_cabinet): 100.0% (1/1)
+  Task 1 (put_the_bowl_on_the_stove): 100.0% (1/1)
+  Task 2 (put_the_wine_bottle_on_top_of_the_cabinet): 100.0% (1/1)
+  Task 3 (open_the_top_drawer_and_put_the_bowl_inside): 0.0% (0/1)
+  Task 4 (put_the_bowl_on_top_of_the_cabinet): 100.0% (1/1)
+  Task 5 (push_the_plate_to_the_front_of_the_stove): 100.0% (1/1)
+  Task 6 (put_the_cream_cheese_in_the_bowl): 100.0% (1/1)
+  Task 7 (turn_on_the_stove): 100.0% (1/1)
+  Task 8 (put_the_bowl_on_the_plate): 100.0% (1/1)
+  Task 9 (put_the_wine_bottle_on_the_rack): 100.0% (1/1)
+Average Inference Latency: 112.08 ms/step
+
+Overall Success Rate: 90.0%

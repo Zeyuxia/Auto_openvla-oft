@@ -1,0 +1,8 @@
+Evaluation Results (Baseline):
+================================================================================
+Config:
+  - Task Suite: libero_10
+  - Model: moojink/openvla-7b-oft-finetuned-libero-10
+  - Use AutoPrune: False
+
+Task Results:

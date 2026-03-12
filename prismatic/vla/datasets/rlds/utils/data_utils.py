@@ -9,7 +9,13 @@ import json
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import dlimp as dl
+try:
+    import dlimp as dl
+except ImportError:
+    import sys
+    sys.path.append(".")
+    import dlimp as dl
+
 import numpy as np
 import tensorflow as tf
 from tqdm import tqdm

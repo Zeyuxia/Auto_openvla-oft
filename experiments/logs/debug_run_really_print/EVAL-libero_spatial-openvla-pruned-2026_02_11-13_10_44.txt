@@ -1,0 +1,16 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_spatial
+  - Model: moojink/openvla-7b-oft-finetuned-libero-spatial
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 2 (pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate): 96.0% (48/50)
+
+Overall Success Rate: 96.0%

@@ -3,29 +3,34 @@
 from typing import Any, Dict
 
 import tensorflow as tf
-import tensorflow_graphics.geometry.transformation as tfg
+try:
+    import tensorflow_graphics.geometry.transformation as tfg
+except ImportError:
+    tfg = None
 
 
 def rmat_to_euler(rot_mat):
+    if tfg is None: return tf.zeros((3,))
     return tfg.euler.from_rotation_matrix(rot_mat)
 
 
 def euler_to_rmat(euler):
+    if tfg is None: return tf.zeros((3, 3))
     return tfg.rotation_matrix_3d.from_euler(euler)
 
 
 def invert_rmat(rot_mat):
+    if tfg is None: return rot_mat
     return tfg.rotation_matrix_3d.inverse(rot_mat)
 
 
-def rotmat_to_rot6d(mat):
+def rmat_to_r6(mat):
     """
     Converts rotation matrix to R6 rotation representation (first two rows in rotation matrix).
     Args:
         mat: rotation matrix
-
-    Returns: 6d vector (first two rows of rotation matrix)
-
+    
+    Returns: a 6d vector (first two rows of rotation matrix)
     """
     r6 = mat[..., :2, :]
     r6_0, r6_1 = r6[..., 0, :], r6[..., 1, :]

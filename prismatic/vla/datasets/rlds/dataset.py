@@ -10,7 +10,13 @@ import json
 from functools import partial
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
-import dlimp as dl
+try:
+    import dlimp as dl
+except ImportError:
+    import sys
+    sys.path.append(".")
+    import dlimp as dl
+
 import numpy as np
 import tensorflow as tf
 import tensorflow_datasets as tfds

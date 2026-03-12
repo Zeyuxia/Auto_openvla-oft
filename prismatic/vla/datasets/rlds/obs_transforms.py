@@ -8,7 +8,14 @@ These transforms operate on the "observation" dictionary, and are applied at a p
 
 from typing import Dict, Tuple, Union
 
-import dlimp as dl
+try:
+    import dlimp as dl
+except ImportError:
+    # If not installed, assume local dlimp folder or dummy
+    import sys
+    sys.path.append(".")
+    import dlimp as dl
+
 import tensorflow as tf
 from absl import logging
 

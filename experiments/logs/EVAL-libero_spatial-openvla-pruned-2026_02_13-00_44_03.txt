@@ -1,0 +1,25 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_spatial
+  - Model: moojink/openvla-7b-oft-finetuned-libero-spatial
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 0 (pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate): 100.0% (50/50)
+  Task 1 (pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate): 98.0% (49/50)
+  Task 2 (pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate): 100.0% (50/50)
+  Task 3 (pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate): 98.0% (49/50)
+  Task 4 (pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate): 92.0% (46/50)
+  Task 5 (pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate): 70.0% (35/50)
+  Task 6 (pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate): 100.0% (50/50)
+  Task 7 (pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate): 98.0% (49/50)
+  Task 8 (pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate): 96.0% (48/50)
+  Task 9 (pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate): 100.0% (50/50)
+
+Overall Success Rate: 95.2%

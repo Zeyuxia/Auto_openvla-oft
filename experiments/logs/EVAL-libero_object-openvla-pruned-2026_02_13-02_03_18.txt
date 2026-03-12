@@ -1,0 +1,25 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_object
+  - Model: moojink/openvla-7b-oft-finetuned-libero-object
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 0 (pick_up_the_alphabet_soup_and_place_it_in_the_basket): 98.0% (49/50)
+  Task 1 (pick_up_the_cream_cheese_and_place_it_in_the_basket): 100.0% (50/50)
+  Task 2 (pick_up_the_salad_dressing_and_place_it_in_the_basket): 100.0% (50/50)
+  Task 3 (pick_up_the_bbq_sauce_and_place_it_in_the_basket): 96.0% (48/50)
+  Task 4 (pick_up_the_ketchup_and_place_it_in_the_basket): 100.0% (50/50)
+  Task 5 (pick_up_the_tomato_sauce_and_place_it_in_the_basket): 100.0% (50/50)
+  Task 6 (pick_up_the_butter_and_place_it_in_the_basket): 94.0% (47/50)
+  Task 7 (pick_up_the_milk_and_place_it_in_the_basket): 94.0% (47/50)
+  Task 8 (pick_up_the_chocolate_pudding_and_place_it_in_the_basket): 88.0% (44/50)
+  Task 9 (pick_up_the_orange_juice_and_place_it_in_the_basket): 100.0% (50/50)
+
+Overall Success Rate: 97.0%

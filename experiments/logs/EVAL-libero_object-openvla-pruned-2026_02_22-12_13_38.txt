@@ -1,0 +1,14 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_object
+  - Model: moojink/openvla-7b-oft-finetuned-libero-object
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 0 (pick_up_the_alphabet_soup_and_place_it_in_the_basket): 100.0% (3/3)

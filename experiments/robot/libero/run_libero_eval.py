@@ -18,8 +18,14 @@ import draccus
 import numpy as np
 import tqdm
 from libero.libero import benchmark
-
+##autoprune
+sys.path.append(os.getcwd())
+from autoprune_patch_improved import AutoPrunePatchImproved
 import wandb
+import time
+
+# Global Latency Tracker
+LATENCY_TRACKER = []
 
 # Append current directory so that interpreter can find experiments.robot
 sys.path.append("../..")
@@ -107,6 +113,19 @@ class GenerateConfig:
     load_in_4bit: bool = False                       # (For OpenVLA only) Load with 4-bit quantization
 
     #################################################################################################################
+    # AutoPrune parameters (improved patch)
+    #################################################################################################################
+    use_auto_prune: bool = False                     # Whether to enable AutoPrune token pruning
+    target_token_num: int = 64                       # Target number of tokens to keep after pruning
+    visual_tokens: int = 512                         # Number of visual tokens (usually 256 * num_images_in_input)
+    x0: float = 14.9                                 # Horizontal shift parameter for logistic curve
+    k0: float = 0.4                                  # Base slope parameter
+    gamma: float = 0.2                               # Sensitivity parameter
+    pruning_start_layer: int = 2                     # Layer to start applying pruning
+    text_sample_ratio: float = 0.25                  # Ratio of text tokens used to estimate MI
+    safe_ratio: float = 0.2                          # Ratio of tokens kept as safety window
+
+    #################################################################################################################
     # LIBERO environment-specific parameters
     #################################################################################################################
     task_suite_name: str = TaskSuite.LIBERO_SPATIAL  # Task suite
@@ -114,6 +133,7 @@ class GenerateConfig:
     num_trials_per_task: int = 50                    # Number of rollouts per task
     initial_states_path: str = "DEFAULT"             # "DEFAULT", or path to initial states JSON file
     env_img_res: int = 256                           # Resolution for environment images (not policy input resolution)
+    task_id: Optional[int] = None                    # If specified, only evaluate this task ID
 
     #################################################################################################################
     # Utils
@@ -141,6 +161,12 @@ def validate_config(cfg: GenerateConfig) -> None:
 
     # Validate task suite
     assert cfg.task_suite_name in [suite.value for suite in TaskSuite], f"Invalid task suite: {cfg.task_suite_name}"
+
+    # Validate AutoPrune parameters
+    if cfg.use_auto_prune:
+        assert cfg.target_token_num > 0, "target_token_num must be positive!"
+        assert cfg.visual_tokens > 0, "visual_tokens must be positive!"
+        assert cfg.pruning_start_layer >= 0, "pruning_start_layer must be non-negative!"
 
 
 def initialize_model(cfg: GenerateConfig):
@@ -327,6 +353,9 @@ def run_episode(
             # If action queue is empty, requery model
             if len(action_queue) == 0:
                 # Query model to get action
+                # [LATENCY] Start Timer
+                t0_inf = time.perf_counter()
+                
                 actions = get_action(
                     cfg,
                     model,
@@ -338,6 +367,11 @@ def run_episode(
                     noisy_action_projector=noisy_action_projector,
                     use_film=cfg.use_film,
                 )
+                
+                # [LATENCY] End Timer & Record
+                t_inf = (time.perf_counter() - t0_inf) * 1000.0
+                LATENCY_TRACKER.append(t_inf)
+                
                 action_queue.extend(actions)
 
             # Get action from queue
@@ -438,6 +472,11 @@ def run_task(
         log_message(f"Success: {success}", log_file)
         log_message(f"# episodes completed so far: {total_episodes}", log_file)
         log_message(f"# successes: {total_successes} ({total_successes / total_episodes * 100:.1f}%)", log_file)
+        
+        # [LATENCY] Log Average
+        if len(LATENCY_TRACKER) > 0:
+            avg_lat = sum(LATENCY_TRACKER) / len(LATENCY_TRACKER)
+            log_message(f"Avg Latency: {avg_lat:.2f} ms (Count: {len(LATENCY_TRACKER)})", log_file)
 
     # Log task results
     task_success_rate = float(task_successes) / float(task_episodes) if task_episodes > 0 else 0
@@ -470,6 +509,69 @@ def eval_libero(cfg: GenerateConfig) -> float:
     # Initialize model and components
     model, action_head, proprio_projector, noisy_action_projector, processor = initialize_model(cfg)
 
+    # ===============================================================================
+    # ### [Start] AutoPrune Integrated Block ###
+    # ===============================================================================
+    ENABLE_AUTOPRUNE = cfg.use_auto_prune
+
+    if ENABLE_AUTOPRUNE:
+        print("\n" + "="*40)
+        print("✂️  Activating AutoPrune (Dynamic Schedule)...")
+        print("="*40 + "\n")
+        
+        # === 核心修复：自动递归寻找真正的 Llama 模型 ===
+        def find_llama_model_with_layers(module):
+            # 1. 如果当前模块直接有 layers，且是列表，那就是它了
+            if hasattr(module, "layers") and len(module.layers) > 0:
+                return module
+            
+            # 2. 常见的子模块名称列表 (按优先级尝试)
+            search_attrs = ["model", "language_model", "backbone", "llm", "transformer"]
+            
+            for attr in search_attrs:
+                if hasattr(module, attr):
+                    sub_module = getattr(module, attr)
+                    # 递归查找
+                    found = find_llama_model_with_layers(sub_module)
+                    if found is not None:
+                        return found
+            return None
+
+        # 开始查找
+        target_model = find_llama_model_with_layers(model)
+        
+        if target_model is None:
+            # 如果没找到，打印结构帮助调试
+            print("❌ Error: Could not find Transformer layers in the model!")
+            print(f"Top-level structure: {model}")
+            # 也可以尝试强行指定（备用方案）
+            # target_model = model.model.language_model.model 
+        else:
+            print(f"✅ Found target model with {len(target_model.layers)} layers.")
+            
+            try:
+                patcher = AutoPrunePatchImproved(
+                    model=target_model,    # 传入找到的 Llama 模型
+                    target_token_num=cfg.target_token_num,
+                    visual_tokens=cfg.visual_tokens,
+                    x0=cfg.x0,
+                    k0=cfg.k0,
+                    gamma=cfg.gamma,
+                    start_layer=cfg.pruning_start_layer,
+                    text_sample_ratio=cfg.text_sample_ratio,
+                    safe_ratio=cfg.safe_ratio,
+                )
+                patcher.apply()
+                print("✅ AutoPrune successfully patched!")
+            except Exception as e:
+                print(f"❌ Failed to apply AutoPrune: {e}")
+                import traceback
+                traceback.print_exc()
+            
+    # ===============================================================================
+    # ### [End] AutoPrune Integrated Block ###
+    # ===============================================================================
+
     # Get expected image dimensions
     resize_size = get_image_resize_size(cfg)
 
@@ -485,7 +587,14 @@ def eval_libero(cfg: GenerateConfig) -> float:
 
     # Start evaluation
     total_episodes, total_successes = 0, 0
-    for task_id in tqdm.tqdm(range(num_tasks)):
+
+    # Determine tasks to evaluate
+    if cfg.task_id is not None:
+        tasks_to_eval = [cfg.task_id]
+    else:
+        tasks_to_eval = range(num_tasks)
+
+    for task_id in tqdm.tqdm(tasks_to_eval):
         total_episodes, total_successes = run_task(
             cfg,
             task_suite,
@@ -506,6 +615,10 @@ def eval_libero(cfg: GenerateConfig) -> float:
 
     # Log final results
     log_message("Final results:", log_file)
+    if len(LATENCY_TRACKER) > 0:
+        avg_lat = sum(LATENCY_TRACKER) / len(LATENCY_TRACKER)
+        log_message(f"Avg Latency: {avg_lat:.2f} ms (Count: {len(LATENCY_TRACKER)})", log_file)
+    
     log_message(f"Total episodes: {total_episodes}", log_file)
     log_message(f"Total successes: {total_successes}", log_file)
     log_message(f"Overall success rate: {final_success_rate:.4f} ({final_success_rate * 100:.1f}%)", log_file)

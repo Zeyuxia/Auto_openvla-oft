@@ -1,0 +1,17 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_goal
+  - Model: moojink/openvla-7b-oft-finetuned-libero-goal
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 2 (put_the_wine_bottle_on_top_of_the_cabinet): 100.0% (1/1)
+Average Inference Latency: 88.49 ms/step
+
+Overall Success Rate: 100.0%

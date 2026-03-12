@@ -1,0 +1,12 @@
+Evaluation Results (Baseline):
+================================================================================
+Config:
+  - Task Suite: libero_spatial
+  - Model: moojink/openvla-7b-oft-finetuned-libero-spatial
+  - Use AutoPrune: False
+
+Task Results:
+  Task 0 (pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate): 50.0% (5/10)
+Average Inference Latency: 137.62 ms/step
+
+Overall Success Rate: 50.0%

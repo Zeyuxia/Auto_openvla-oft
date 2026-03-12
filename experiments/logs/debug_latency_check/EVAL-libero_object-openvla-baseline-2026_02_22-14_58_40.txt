@@ -1,0 +1,21 @@
+Evaluation Results (Baseline):
+================================================================================
+Config:
+  - Task Suite: libero_object
+  - Model: moojink/openvla-7b-oft-finetuned-libero-object
+  - Use AutoPrune: False
+
+Task Results:
+  Task 0 (pick_up_the_alphabet_soup_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 1 (pick_up_the_cream_cheese_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 2 (pick_up_the_salad_dressing_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 3 (pick_up_the_bbq_sauce_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 4 (pick_up_the_ketchup_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 5 (pick_up_the_tomato_sauce_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 6 (pick_up_the_butter_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 7 (pick_up_the_milk_and_place_it_in_the_basket): 100.0% (2/2)
+  Task 8 (pick_up_the_chocolate_pudding_and_place_it_in_the_basket): 50.0% (1/2)
+  Task 9 (pick_up_the_orange_juice_and_place_it_in_the_basket): 100.0% (2/2)
+Average Inference Latency: 134.94 ms/step
+
+Overall Success Rate: 95.0%

@@ -418,7 +418,10 @@ def maniskill_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def furniture_bench_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, Any]:
-    import tensorflow_graphics.geometry.transformation as tft
+    try:
+        import tensorflow_graphics.geometry.transformation as tft
+    except ImportError:
+        tft = None
 
     trajectory["observation"]["state"] = tf.concat(
         (
@@ -429,10 +432,11 @@ def furniture_bench_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, A
     )
 
     # invert gripper action + clip, +1 = open, 0 = close
+    euler_part = tft.euler.from_quaternion(trajectory["action"][:, 3:7]) if tft else trajectory["action"][:, 3:6]
     trajectory["action"] = tf.concat(
         (
             trajectory["action"][:, :3],
-            tft.euler.from_quaternion(trajectory["action"][:, 3:7]),
+            euler_part,
             invert_gripper_actions(tf.clip_by_value(trajectory["action"][:, -1:], 0, 1)),
         ),
         axis=-1,
@@ -638,14 +642,20 @@ def imperial_wristcam_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str,
 
 
 def iamlab_pick_insert_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, Any]:
-    import tensorflow_graphics.geometry.transformation as tft
+    try:
+        import tensorflow_graphics.geometry.transformation as tft
+    except ImportError:
+        tft = None
 
     trajectory["observation"]["joint_state"] = trajectory["observation"]["state"][:, :7]
     trajectory["observation"]["gripper_state"] = trajectory["observation"]["state"][:, 7:8]
+    
+    euler_part = tft.euler.from_quaternion(trajectory["action"][:, 3:7]) if tft else trajectory["action"][:, 3:6]
+
     trajectory["action"] = tf.concat(
         (
             trajectory["action"][:, :3],
-            tft.euler.from_quaternion(trajectory["action"][:, 3:7]),
+            euler_part,
             trajectory["action"][:, 7:8],
         ),
         axis=-1,
@@ -699,12 +709,17 @@ def berkeley_fanuc_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, An
 
 
 def cmu_playing_with_food_dataset_transform(trajectory: Dict[str, Any]) -> Dict[str, Any]:
-    import tensorflow_graphics.geometry.transformation as tft
+    try:
+        import tensorflow_graphics.geometry.transformation as tft
+    except ImportError:
+        tft = None
+    
+    euler_part = tft.euler.from_quaternion(trajectory["action"][:, 3:7]) if tft else trajectory["action"][:, 3:6]
 
     trajectory["action"] = tf.concat(
         (
             trajectory["action"][:, :3],
-            tft.euler.from_quaternion(trajectory["action"][:, 3:7]),
+            euler_part,
             trajectory["action"][:, -1:],
         ),
         axis=-1,

@@ -1,0 +1,253 @@
+OpenVLA-OFT + AutoPrune 改装与进度交接文档
+日期: 2026-03-12
+仓库: /home/ma-user/try/openvla-oft-local
+目的: 给后续 agent/工程师提供无缝接力的完整上下文，避免重复踩坑。
+
+======================================================================
+1. 本轮工作的核心目标
+======================================================================
+1) 在 openvla-oft-local 上完成 AutoPrune 集成并可运行 LIBERO 评估。
+2) 修复环境/依赖/模型接口/磁盘等阻塞问题。
+3) 输出可复现实验命令，至少保证单任务 smoke test 跑通。
+4) 增加时延观测能力，支持后续 hotspot profiling。
+
+当前结论:
+- 评估链路已经跑通过（出现过成功率 100% 的单任务结果，并且能保存 rollout 视频）。
+- AutoPrune 路线可执行，但仍有“版本切换+脚本稳定性”风险，需要按本文的固定流程执行。
+
+
+======================================================================
+2. 代码改装总览（按文件）
+======================================================================
+
+2.1 文件: experiments/robot/openvla_utils.py
+---------------------------------------------------------------------
+改动动机:
+- 不同 checkpoint / HF 模型版本存在接口差异。
+- 有些 checkpoint 不含 dataset_statistics.json。
+- 磁盘配额紧张导致 checkpoint 文件同步写入失败。
+
+关键改动:
+A) set_num_images_in_input 兼容保护
+- 在 get_vla() 中对 vision_backbone.set_num_images_in_input 做 hasattr/try 保护。
+- 目标: 避免 AttributeError 中断评估。
+
+B) dataset_statistics.json 缺失容错
+- _load_dataset_stats() 中 HF 下载失败会回退，不直接崩溃。
+- 若文件不存在，仅输出 WARNING，允许继续（尤其 base model）。
+
+C) checkpoint 文件同步容错
+- _handle_file_sync() 捕获 OSError。
+- 当磁盘满/配额超限时不再 hard fail，而是 warning + continue。
+
+D) PyTorch 2.6 权重加载模式
+- torch.load(..., weights_only=True) 已用于组件权重加载路径。
+
+风险说明:
+- dataset stats 缺失时，后续 unnorm_key 可能不匹配，需在 eval 脚本中再次校验。
+
+
+2.2 文件: experiments/robot/libero/run_libero_eval_pruned.py
+---------------------------------------------------------------------
+改动动机:
+- 作为 AutoPrune 主评估入口，需要支持参数化、性能统计、稳定收尾。
+
+当前状态重点:
+A) AutoPrune 使用版本
+- 当前导入是: from autoprune_patch_improved_1 import AutoPrunePatchImproved
+- 这符合你要求“改用 improved_1”。
+
+B) llm_dim 兼容逻辑
+- initialize_model() 中支持三层回退:
+  1. model.llm_dim
+  2. model.config.text_config.hidden_size
+  3. 默认 4096
+- 目标: 规避不同 OpenVLA/包装对象字段差异。
+
+C) 端到端平均推理时延统计
+- 维护 GLOBAL_INFERENCE_TIME / GLOBAL_INFERENCE_COUNT
+- 结束后输出 Average Inference Latency (ms/step)
+
+D) 原生 PyTorch Profiler 接口已接入
+- 参数 use_profiler 控制。
+- 启用时在 rollout 内做 profile(wait=1, warmup=1, active=5)。
+- 输出 profiler_summary.txt + TensorBoard trace。
+- 注意: 当前逻辑会在 profiling 完成后提前退出 rollout（用于分析），不适合正式成功率统计。
+
+E) 脚本尾部完整
+- 保持 if __name__ == "__main__": eval_libero() 完整闭合。
+- 历史上该文件尾部曾多次损坏，运行前建议 py_compile 快速校验。
+
+
+2.3 文件: autoprune_patch_improved_1.py
+---------------------------------------------------------------------
+改动动机:
+- 旧版 patch 在多视角 token 切分、输出结构、缓存兼容上有问题。
+
+关键点:
+A) patch 机制
+- 通过替换 transformer layers 的 forward 实现分层剪枝。
+- 维护 latest_stats 供上层日志使用。
+
+B) 多视角 token 与预算
+- 内置视角 token 分配与调度能力。
+- 包含策略 AdaptiveBudgetStrategy（来自 adaptive_budget_strategy.py）。
+
+C) 兼容性关注
+- 该 patch 会触及注意力/缓存格式，最常见风险是:
+  1. attention 输出结构和下游解包不一致
+  2. cache 形状/legacy cache 转换问题
+  3. RoPE 位置与剪枝后的序列长度不一致
+
+当前建议:
+- 优先用小任务 + 少 trial 冒烟，先看是否稳定再扩大规模。
+
+
+2.4 文件: experiments/robot/libero/run_libero_eval.py
+---------------------------------------------------------------------
+改动动机:
+- 你明确提出“非剪枝脚本也要记录 latency”。
+
+关键改动:
+A) 增加 LATENCY_TRACKER（毫秒）
+B) 在 get_action() 外层打点
+C) 在每任务与最终结果输出 Avg Latency
+
+价值:
+- 可以和 pruned 脚本对比出速度收益，不依赖 profiler。
+
+
+======================================================================
+3. 已解决问题清单（按阻塞类型）
+======================================================================
+
+3.1 渲染/图形栈
+- 问题: headless 环境下 MuJoCo/EGL/OSMesa 初始化失败。
+- 处理: 使用 OSMesa 后端，设置 MUJOCO_GL/PYOPENGL_PLATFORM，补 LD_LIBRARY_PATH。
+- 结果: 能进入环境 rollout。
+
+3.2 依赖缺失
+- 典型缺包: easydict, wandb, diffusers 等。
+- 处理: 增量安装并重试。
+
+3.3 参数调用错误
+- 问题: --use_auto_prune 参数需显式 True/False（不是单独 flag）。
+- 处理: 命令行统一改为 --use_auto_prune True 或 False。
+
+3.4 checkpoint 与模型接口不一致
+- 问题: set_num_images_in_input 缺失、llm_dim 字段差异。
+- 处理: 代码增加反射式回退逻辑。
+
+3.5 HF 文件缺失/404
+- 问题: dataset_statistics.json 在某些 repo 中不存在。
+- 处理: 允许缺失并 warning。
+
+3.6 磁盘配额与根分区爆满
+- 现象: wandb/tmp/cache/rollout 写失败，checkpoint 同步失败。
+- 处理:
+  - 重定向缓存与临时目录到大盘路径。
+  - 清理 huggingface 与 pip 缓存。
+  - rollout 写入定向到非根分区。
+- 结果: 恢复可运行。
+
+
+======================================================================
+4. 当前可运行能力与边界
+======================================================================
+
+已具备:
+1) baseline（不剪枝）可跑，并输出平均推理时延。
+2) pruned（AutoPrune）可跑，并可输出平均推理时延。
+3) pruned 脚本支持 profiler 开关用于热点定位。
+
+边界/风险:
+1) run_libero_eval_pruned.py 历史上发生过多次尾部损坏，建议每次运行前做语法检查。
+2) AutoPrune 参数对稳定性敏感，过激参数会导致 shape/cache/rope 问题。
+3) 若未设置缓存目录与临时目录，根盘仍可能再次打满。
+4) profiler 模式默认偏分析，不适合直接拿来跑正式成功率。
+
+
+======================================================================
+5. 推荐的接手顺序（给下一个 agent）
+======================================================================
+
+Step 1: 先做环境一致性自检
+- 检查 python 可执行路径、HF_HOME、TMPDIR、MUJOCO_GL、PYOPENGL_PLATFORM。
+- 检查 rollouts 和 logs 输出路径在大盘。
+
+Step 2: 先跑 baseline 单任务 smoke test
+- 目标: 先确认环境和 checkpoint 完全可用。
+
+Step 3: 再跑 pruned 单任务 smoke test
+- use_auto_prune=True，先保守参数。
+
+Step 4: 最后再扩大 trial/task
+- 只在前两步无报错时扩大规模。
+
+Step 5: 如需性能分析
+- 启用 use_profiler=True，单独跑少量步数。
+
+
+======================================================================
+6. AutoPrune 参数建议（保守起步）
+======================================================================
+
+建议起步值:
+- target_token_num: 130（比 64 更稳）
+- visual_tokens: 512（双视角时常见配置）
+- pruning_start_layer: 2
+- text_sample_ratio: 0.1~0.25
+- gamma: 0.2~0.5
+- safe_ratio: 0.2
+
+调参经验:
+1) 若出现 shape/cuda/cache 报错，先提高 target_token_num。
+2) 若成功率明显掉，优先增大 safe_ratio 或减小 gamma。
+3) 若提速不明显，再逐步降低 target_token_num。
+
+
+======================================================================
+7. 关键命令模板（概念版）
+======================================================================
+
+A) baseline
+python experiments/robot/libero/run_libero_eval.py \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune False \
+  --num_trials_per_task 1 \
+  --task_id 0
+
+B) pruned
+python experiments/robot/libero/run_libero_eval_pruned.py \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune True \
+  --target_token_num 130 \
+  --visual_tokens 512 \
+  --text_sample_ratio 0.1 \
+  --gamma 0.5 \
+  --num_trials_per_task 1 \
+  --task_id 0
+
+C) profiler（pruned）
+python experiments/robot/libero/run_libero_eval_pruned.py \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune True \
+  --use_profiler True \
+  --num_trials_per_task 1 \
+  --task_id 0
+
+
+======================================================================
+8. 最重要的交接提醒
+======================================================================
+
+1) 先确保环境变量完整，再运行。
+2) 任何脚本修改后先 py_compile，再长跑。
+3) 先 baseline 后 pruned，不要一步到位大规模。
+4) 磁盘/缓存路径必须指到大盘，避免根分区再次爆满。
+5) use_auto_prune 参数必须显式给 True/False。
+
+文档结束。

@@ -14,6 +14,7 @@ import numpy as np
 import requests
 import tensorflow as tf
 import torch
+from torch.profiler import record_function
 from huggingface_hub import HfApi, hf_hub_download
 from PIL import Image
 from transformers import AutoConfig, AutoImageProcessor, AutoModelForVision2Seq, AutoProcessor
@@ -45,6 +46,14 @@ np.set_printoptions(formatter={"float": lambda x: "{0:0.3f}".format(x)})
 
 def model_is_on_hf_hub(model_path: str) -> bool:
     """Checks whether a model path points to a model on Hugging Face Hub."""
+    # Whitelist known HF Hub paths to avoid API rate limits
+    if "openvla/openvla-7b" in str(model_path):
+        return True
+    if "moojink/" in str(model_path):
+        return True
+    if "runsascoded/" in str(model_path):
+        return True
+    
     # If the API call below runs without error, the model is on the hub
     try:
         HfApi().model_info(model_path)
@@ -128,40 +137,46 @@ def _handle_file_sync(curr_filepath: str, checkpoint_filepath: str, file_type: s
         checkpoint_filepath: Path where the file should be in the checkpoint
         file_type: Description of the file type for logging
     """
-    if os.path.exists(checkpoint_filepath):
-        # Check if existing files are identical
-        match = check_identical_files(curr_filepath, checkpoint_filepath)
+    try:
+        if os.path.exists(checkpoint_filepath):
+            # Check if existing files are identical
+            match = check_identical_files(curr_filepath, checkpoint_filepath)
 
-        if not match:
-            print(
-                "\n------------------------------------------------------------------------------------------------\n"
-                f"Found mismatch between:\n"
-                f"Current:   {curr_filepath}\n"
-                f"Checkpoint: {checkpoint_filepath}\n"
-            )
+            if not match:
+                print(
+                    "\n------------------------------------------------------------------------------------------------\n"
+                    f"Found mismatch between:\n"
+                    f"Current:   {curr_filepath}\n"
+                    f"Checkpoint: {checkpoint_filepath}\n"
+                )
 
-            # Create timestamped backup
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup_path = f"{checkpoint_filepath}.back.{timestamp}"
-            shutil.copy2(checkpoint_filepath, backup_path)
-            print(f"Created backup of original checkpoint file at: {os.path.abspath(backup_path)}")
+                # Create timestamped backup
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup_path = f"{checkpoint_filepath}.back.{timestamp}"
+                shutil.copy2(checkpoint_filepath, backup_path)
+                print(f"Created backup of original checkpoint file at: {os.path.abspath(backup_path)}")
 
-            # Copy current version to checkpoint directory
+                # Copy current version to checkpoint directory
+                shutil.copy2(curr_filepath, checkpoint_filepath)
+                print(f"Copied current version to checkpoint at: {os.path.abspath(checkpoint_filepath)}")
+                print(
+                    f"Changes complete. The checkpoint will now use the current version of {file_type}"
+                    "\n------------------------------------------------------------------------------------------------\n"
+                )
+        else:
+            # If file doesn't exist in checkpoint directory, copy it
             shutil.copy2(curr_filepath, checkpoint_filepath)
-            print(f"Copied current version to checkpoint at: {os.path.abspath(checkpoint_filepath)}")
             print(
-                f"Changes complete. The checkpoint will now use the current version of {file_type}"
+                "\n------------------------------------------------------------------------------------------------\n"
+                f"No {file_type} found in checkpoint directory.\n"
+                f"Copied current version from: {curr_filepath}\n"
+                f"To checkpoint location: {os.path.abspath(checkpoint_filepath)}"
                 "\n------------------------------------------------------------------------------------------------\n"
             )
-    else:
-        # If file doesn't exist in checkpoint directory, copy it
-        shutil.copy2(curr_filepath, checkpoint_filepath)
+    except OSError as e:
         print(
-            "\n------------------------------------------------------------------------------------------------\n"
-            f"No {file_type} found in checkpoint directory.\n"
-            f"Copied current version from: {curr_filepath}\n"
-            f"To checkpoint location: {os.path.abspath(checkpoint_filepath)}"
-            "\n------------------------------------------------------------------------------------------------\n"
+            f"WARNING: Failed to sync {file_type} into checkpoint directory due to OS error: {e}. "
+            "Continuing without syncing."
         )
 
 
@@ -267,6 +282,7 @@ def get_vla(cfg: Any) -> torch.nn.Module:
     # actually go into effect
     # If loading a pretrained checkpoint from Hugging Face Hub, we just assume that the policy
     # will be used as is, with its original modeling logic
+    print(f"Checking if {cfg.pretrained_checkpoint} is on HF Hub...")
     if not model_is_on_hf_hub(cfg.pretrained_checkpoint):
         # Register OpenVLA model to HF Auto Classes (not needed if the model is on HF Hub)
         AutoConfig.register("openvla", OpenVLAConfig)
@@ -279,6 +295,7 @@ def get_vla(cfg: Any) -> torch.nn.Module:
         check_model_logic_mismatch(cfg.pretrained_checkpoint)
 
     # Load the model
+    print(f"Loading model from {cfg.pretrained_checkpoint} (this may take a while)...")
     vla = AutoModelForVision2Seq.from_pretrained(
         cfg.pretrained_checkpoint,
         # attn_implementation="flash_attention_2",
@@ -288,19 +305,29 @@ def get_vla(cfg: Any) -> torch.nn.Module:
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
+    print("Model loaded. Moving to device...")
 
     # If using FiLM, wrap the vision backbone to allow for infusion of language inputs
     if cfg.use_film:
         vla = _apply_film_to_vla(vla, cfg)
 
     # Set number of images in model input
-    vla.vision_backbone.set_num_images_in_input(cfg.num_images_in_input)
+    try:
+        if hasattr(vla.vision_backbone, 'set_num_images_in_input'):
+            vla.vision_backbone.set_num_images_in_input(cfg.num_images_in_input)
+        else:
+            # Check if using HF version which might not have this method
+            pass 
+    except AttributeError:
+        print("Warning: Failed to set num_images_in_input. Using check failed.")
 
     vla.eval()
 
     # Move model to device if not using quantization
     if not cfg.load_in_8bit and not cfg.load_in_4bit:
+        print(f"Moving model to {DEVICE}...")
         vla = vla.to(DEVICE)
+        print(f"Model moved to {DEVICE}.")
 
     # Load dataset stats for action normalization
     _load_dataset_stats(vla, cfg.pretrained_checkpoint)
@@ -358,14 +385,17 @@ def _load_dataset_stats(vla: torch.nn.Module, checkpoint_path: str) -> None:
         checkpoint_path: Path to the checkpoint directory
     """
     if model_is_on_hf_hub(checkpoint_path):
-        # Download dataset stats directly from HF Hub
-        dataset_statistics_path = hf_hub_download(
-            repo_id=checkpoint_path,
-            filename="dataset_statistics.json",
-        )
+        try:
+            # Download dataset stats directly from HF Hub
+            dataset_statistics_path = hf_hub_download(
+                repo_id=checkpoint_path,
+                filename="dataset_statistics.json",
+            )
+        except Exception:
+            dataset_statistics_path = None
     else:
         dataset_statistics_path = os.path.join(checkpoint_path, "dataset_statistics.json")
-    if os.path.isfile(dataset_statistics_path):
+    if dataset_statistics_path and os.path.isfile(dataset_statistics_path):
         with open(dataset_statistics_path, "r") as f:
             norm_stats = json.load(f)
         vla.norm_stats = norm_stats
@@ -741,58 +771,78 @@ def get_vla_action(
         List[np.ndarray]: Predicted actions
     """
     with torch.inference_mode():
+        with record_function("vla_image_prep"):
+            # Collect all input images
+            all_images = [obs["full_image"]]
+            if cfg.num_images_in_input > 1:
+                all_images.extend([obs[k] for k in obs.keys() if "wrist" in k])
 
-        # Collect all input images
-        all_images = [obs["full_image"]]
-        if cfg.num_images_in_input > 1:
-            all_images.extend([obs[k] for k in obs.keys() if "wrist" in k])
+            # Process images
+            all_images = prepare_images_for_vla(all_images, cfg)
 
-        # Process images
-        all_images = prepare_images_for_vla(all_images, cfg)
+            # Extract primary image and additional images
+            primary_image = all_images.pop(0)
 
-        # Extract primary image and additional images
-        primary_image = all_images.pop(0)
+        with record_function("vla_tokenization"):
+            # Build VLA prompt
+            prompt = f"In: What action should the robot take to {task_label.lower()}?\nOut:"
 
-        # Build VLA prompt
-        prompt = f"In: What action should the robot take to {task_label.lower()}?\nOut:"
+            # Process primary image
+            inputs = processor(prompt, primary_image).to(DEVICE, dtype=torch.bfloat16)
 
-        # Process primary image
-        inputs = processor(prompt, primary_image).to(DEVICE, dtype=torch.bfloat16)
+            # Process additional wrist images if any
+            if all_images:
+                all_wrist_inputs = [
+                    processor(prompt, image_wrist).to(DEVICE, dtype=torch.bfloat16) for image_wrist in all_images
+                ]
+                # Concatenate all images
+                primary_pixel_values = inputs["pixel_values"]
+                all_wrist_pixel_values = [wrist_inputs["pixel_values"] for wrist_inputs in all_wrist_inputs]
+                inputs["pixel_values"] = torch.cat([primary_pixel_values] + all_wrist_pixel_values, dim=1)
 
-        # Process additional wrist images if any
-        if all_images:
-            all_wrist_inputs = [
-                processor(prompt, image_wrist).to(DEVICE, dtype=torch.bfloat16) for image_wrist in all_images
-            ]
-            # Concatenate all images
-            primary_pixel_values = inputs["pixel_values"]
-            all_wrist_pixel_values = [wrist_inputs["pixel_values"] for wrist_inputs in all_wrist_inputs]
-            inputs["pixel_values"] = torch.cat([primary_pixel_values] + all_wrist_pixel_values, dim=1)
+        with record_function("vla_proprio"):
+            # Process proprioception data if used
+            proprio = None
+            if cfg.use_proprio:
+                proprio = obs["state"]
+                # Handle unnorm_key
+                if cfg.unnorm_key not in vla.norm_stats:
+                    if len(vla.norm_stats) == 1:
+                        new_key = list(vla.norm_stats.keys())[0]
+                        print(f"Warning: unnorm_key '{cfg.unnorm_key}' not found. Using '{new_key}' instead.")
+                        cfg.unnorm_key = new_key
+                    else:
+                        print(f"Available keys: {list(vla.norm_stats.keys())}")
+                        raise KeyError(f"unnorm_key '{cfg.unnorm_key}' not found in vla.norm_stats")
+                
+                proprio_norm_stats = vla.norm_stats[cfg.unnorm_key]["proprio"]
+                obs["state"] = normalize_proprio(proprio, proprio_norm_stats)
+                proprio = obs["state"]
 
-        # Process proprioception data if used
-        proprio = None
-        if cfg.use_proprio:
-            proprio = obs["state"]
-            proprio_norm_stats = vla.norm_stats[cfg.unnorm_key]["proprio"]
-            obs["state"] = normalize_proprio(proprio, proprio_norm_stats)
-            proprio = obs["state"]
+            # Ensure unnorm_key is valid for action generation
+            if cfg.unnorm_key not in vla.norm_stats:
+                if len(vla.norm_stats) == 1:
+                    new_key = list(vla.norm_stats.keys())[0]
+                    print(f"Warning: unnorm_key '{cfg.unnorm_key}' not found. Using '{new_key}' instead.")
+                    cfg.unnorm_key = new_key
 
-        # Generate action
-        if action_head is None:
-            # Standard VLA output (single-image inputs, discrete actions)
-            action, _ = vla.predict_action(**inputs, unnorm_key=cfg.unnorm_key, do_sample=False)
-        else:
-            # Custom action head for continuous actions
-            action, _ = vla.predict_action(
-                **inputs,
-                unnorm_key=cfg.unnorm_key,
-                do_sample=False,
-                proprio=proprio,
-                proprio_projector=proprio_projector,
-                noisy_action_projector=noisy_action_projector,
-                action_head=action_head,
-                use_film=use_film,
-            )
+        with record_function("vla_predict_action"):
+            # Generate action
+            if action_head is None:
+                # Standard VLA output (single-image inputs, discrete actions)
+                action, _ = vla.predict_action(**inputs, unnorm_key=cfg.unnorm_key, do_sample=False)
+            else:
+                # Custom action head for continuous actions
+                action, _ = vla.predict_action(
+                    **inputs,
+                    unnorm_key=cfg.unnorm_key,
+                    do_sample=False,
+                    proprio=proprio,
+                    proprio_projector=proprio_projector,
+                    noisy_action_projector=noisy_action_projector,
+                    action_head=action_head,
+                    use_film=use_film,
+                )
 
     # Return action chunk as list of actions
     return [action[i] for i in range(len(action))]

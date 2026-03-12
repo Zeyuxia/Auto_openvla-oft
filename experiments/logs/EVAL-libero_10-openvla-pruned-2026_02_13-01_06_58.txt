@@ -1,0 +1,16 @@
+Evaluation Results (AutoPrune):
+================================================================================
+Config:
+  - Task Suite: libero_10
+  - Model: moojink/openvla-7b-oft-finetuned-libero-10
+  - Use AutoPrune: True
+  - Target Token Num: 64
+  - Visual Tokens: 512
+  - x0: 14.9
+  - k0: 0.4
+  - gamma: 0.2
+
+Task Results:
+  Task 1 (LIVING_ROOM_SCENE2_put_both_the_cream_cheese_box_and_the_butter_in_the_basket): 60.0% (3/5)
+
+Overall Success Rate: 60.0%

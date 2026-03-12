@@ -1,0 +1,199 @@
+OpenVLA-OFT-Local 环境 Requirements 与执行脚本说明
+日期: 2026-03-12
+适用仓库: /home/ma-user/try/openvla-oft-local
+
+说明:
+- 这是“当前可运行”的环境约束与操作手册。
+- 内容分为: 系统级依赖、Python 依赖、环境变量、标准执行流程。
+
+======================================================================
+1. Python 环境建议
+======================================================================
+
+推荐 Python:
+- Python 3.10.x
+
+推荐环境名称（二选一，按实际已有环境）:
+- /home/ma-user/anaconda3/envs/openvla-oft
+- /home/ma-user/try/.conda/envs/nora_libero
+
+优先级建议:
+1) 如 openvla-oft 环境已验证可跑，优先用它。
+2) 如该环境缺失，再回退到 nora_libero。
+
+
+======================================================================
+2. Requirements（以 pyproject.toml 为主 + 现场补丁依赖）
+======================================================================
+
+2.1 核心依赖（来自 openvla-oft-local/pyproject.toml）
+---------------------------------------------------------------------
+accelerate>=0.25.0
+draccus==0.8.0
+einops
+huggingface_hub
+json-numpy
+jsonlines
+matplotlib
+peft==0.11.1
+protobuf
+rich
+sentencepiece==0.1.99
+timm==0.9.10
+tokenizers==0.19.1
+torch==2.2.0
+torchvision==0.17.0
+torchaudio==2.2.0
+transformers @ git+https://github.com/moojink/transformers-openvla-oft.git
+wandb
+tensorflow==2.15.0
+tensorflow_datasets==4.9.3
+tensorflow_graphics==2021.12.3
+dlimp @ git+https://github.com/moojink/dlimp_openvla
+diffusers==0.30.3
+imageio
+uvicorn
+fastapi
+
+2.2 现场补充依赖（调试过程中确认为需要）
+---------------------------------------------------------------------
+- easydict
+- robosuite（若环境内未预装）
+- opencv-python-headless（图像处理相关场景）
+
+2.3 可选性能依赖
+---------------------------------------------------------------------
+- flash-attn==2.5.5（仅在 CUDA/编译环境满足时使用，不是必须）
+
+
+======================================================================
+3. 系统与运行时依赖（Linux/headless）
+======================================================================
+
+必要环境变量:
+- MUJOCO_GL=osmesa
+- PYOPENGL_PLATFORM=osmesa
+
+推荐补充:
+- LD_LIBRARY_PATH 追加 conda env 的 lib 目录
+- TOKENIZERS_PARALLELISM=false
+
+缓存/临时目录必须外置（防止根分区爆满）:
+- HF_HOME
+- HUGGINGFACE_HUB_CACHE
+- TMPDIR
+- TRANSFORMERS_CACHE
+- WANDB_DIR
+
+
+======================================================================
+4. 标准 Export 模板
+======================================================================
+
+下面是推荐模板，运行前统一 export:
+
+export REPO_DIR=/home/ma-user/try/openvla-oft-local
+export WORK_DIR=/home/ma-user/work
+
+mkdir -p "$WORK_DIR"/{hf,tmp,wandb,rollouts,logs,profiler}
+
+export HF_ENDPOINT=https://hf-mirror.com
+export HF_HOME="$WORK_DIR/hf"
+export HUGGINGFACE_HUB_CACHE="$HF_HOME/hub"
+export TRANSFORMERS_CACHE="$HF_HOME/transformers"
+export TMPDIR="$WORK_DIR/tmp"
+export WANDB_DIR="$WORK_DIR/wandb"
+
+export MUJOCO_GL=osmesa
+export PYOPENGL_PLATFORM=osmesa
+export TOKENIZERS_PARALLELISM=false
+
+export PYTHONPATH="$REPO_DIR:$REPO_DIR/LIBERO:${PYTHONPATH:-}"
+export LD_LIBRARY_PATH="/home/ma-user/anaconda3/envs/openvla-oft/lib:${LD_LIBRARY_PATH:-}"
+
+
+======================================================================
+5. 运行命令（最小可复现）
+======================================================================
+
+5.1 Baseline 单任务冒烟
+---------------------------------------------------------------------
+python "$REPO_DIR/experiments/robot/libero/run_libero_eval.py" \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune False \
+  --num_trials_per_task 1 \
+  --task_id 0 \
+  --local_log_dir "$WORK_DIR/logs"
+
+5.2 AutoPrune 单任务冒烟
+---------------------------------------------------------------------
+python "$REPO_DIR/experiments/robot/libero/run_libero_eval_pruned.py" \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune True \
+  --target_token_num 130 \
+  --visual_tokens 512 \
+  --text_sample_ratio 0.1 \
+  --gamma 0.5 \
+  --num_trials_per_task 1 \
+  --task_id 0 \
+  --local_log_dir "$WORK_DIR/logs"
+
+5.3 AutoPrune + Profiler（热点分析）
+---------------------------------------------------------------------
+python "$REPO_DIR/experiments/robot/libero/run_libero_eval_pruned.py" \
+  --pretrained_checkpoint moojink/openvla-7b-oft-finetuned-libero-spatial \
+  --task_suite_name libero_spatial \
+  --use_auto_prune True \
+  --use_profiler True \
+  --num_trials_per_task 1 \
+  --task_id 0 \
+  --local_log_dir "$WORK_DIR/logs"
+
+
+======================================================================
+6. 执行前检查清单
+======================================================================
+
+1) 脚本语法检查:
+python -m py_compile "$REPO_DIR/experiments/robot/libero/run_libero_eval_pruned.py"
+python -m py_compile "$REPO_DIR/experiments/robot/libero/run_libero_eval.py"
+
+2) 路径检查:
+- checkpoint 能下载或可访问
+- WORK_DIR 可写
+- log/rollout 输出目录存在
+
+3) 参数检查:
+- use_auto_prune 必须显式 True/False
+- task_id + num_trials_per_task 先小后大
+
+
+======================================================================
+7. 常见失败与快速修复
+======================================================================
+
+1) 报 set_num_images_in_input 不存在
+- 已在 openvla_utils.py 做兼容；若仍报错，确认你运行的是当前仓库代码版本。
+
+2) 报 dataset_statistics.json 404
+- 对 base 模型可忽略；对 finetuned 模型需确认 unnorm_key 是否可匹配。
+
+3) 报磁盘配额/无空间
+- 立即检查 HF_HOME/TMPDIR/WANDB_DIR 是否指向 WORK_DIR。
+
+4) 报 AutoPrune shape/cache 错误
+- 先提升 target_token_num（例如 130/192），并减少激进参数。
+
+
+======================================================================
+8. 推荐运行策略
+======================================================================
+
+1) baseline task0 trial1
+2) pruned task0 trial1
+3) pruned + profiler task0 trial1
+4) 再扩大到多 task / 多 trial
+
+文档结束。
